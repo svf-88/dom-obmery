@@ -82,7 +82,7 @@ async function activate(key,resume=true){
  })
  v={...state,records};room=v.last?.[0]||"1";index.active=key;await store([['index',index]])
  status('✓ Сохранено');failed=false;rebuild()
- show(resume&&by[v.last]?'card':v.last?'home':'setup')
+ show(resume&&by[v.last]?(v.quick?'quick':'card'):'home')
 }
 function rebuild(){
  tasks=buildFields(p.base,p.extra,v.records)
@@ -95,6 +95,7 @@ const section=t=>/^\d-[A-H]{2}$/.test(t.id)||t.base.includes(' / ')&&/^\d-[^-]+-
 function missing(t,review=true){
  let r=rec(t.id),m=[]
  if(t.hidden&&/нет доступа|скрыт/i.test(t.hidden))return 'Нет доступа · повторный выезд'
+ if(Object.hasOwn(v.drafts||{},t.id))return 'Незавершённый ввод'
  if(!t.hidden&&r.rule&&r.status==='Неприменимо')return 'Условия изменились · верните в работу'
  if(t.hidden||r.status==='Неприменимо')return r.status==='Неприменимо'&&r.reviewer?.trim()&&r.reason?.trim()&&(!t.hidden||r.rule===t.hidden)?'':'Проверить исключение'
  if(['Пропуск','Нет доступа'].includes(r.status))return r.status+' · '+r.reason
@@ -120,7 +121,7 @@ function queue(){return tasks.filter(t=>!t.hidden&&(!v.z||t.unit==='мм'&&/Z/i.
 function openCard(id,remember=true){
  if(!by[id])return
  if(remember&&v.last&&v.last!==id)v.trail.push(v.last)
- v.last=id;room=by[id].room;if(!/Z/i.test(by[id].title))v.z=false;persist();show('card')
+ v.quick=false;v.last=id;room=by[id].room;if(!/Z/i.test(by[id].title))v.z=false;persist();show('card')
 }
 function next(){
  rebuild()
@@ -169,22 +170,22 @@ function checkLine(c){
  return fold(esc(c.kind)+' · '+(c.diff==null?esc(c.state):((c.diff>0?'+':'')+c.diff+' мм')),c.ids.map(id=>taskLine(by[id])).join(''))
 }
 function show(to){
- page=to;modal.close()
+ page=to;modal.close();document.body.classList.toggle('compact',to==='quick')
  if(!v||to==='visits'){
  page='visits'
- view('',`<div class=intro><span class=tag>Т23　/　Полевой журнал</span><h1>Обмеры дома</h1>
+ view('',`<div class=intro><span class=tag>ДОМ　/　2.0</span><h1>Обмеры дома</h1>
  <svg viewBox="0 0 320 144" aria-hidden="true"><rect width="320" height="144" rx="20" fill="#142d3c"/><g stroke="#99ebce" fill="none" stroke-width="2">
  <path d="M56 96V57L137 20 218 57V96H56M137 20V96M56 57H218M160 96V70H189V96M80 71H110V84H80Z"/><path stroke-dasharray="3 4" d="M56 100v28m162-28v28M137 20H268M218 96H268"/>
  <path stroke="#ffac74" d="M56 116H218m-156-5-6 5 6 5m150-10 6 5-6 5M255 20v76m-5-70 5-6 5 6m-10 64 5 6 5-6"/></g></svg></div>`+
  index.list.map(i=>line('visit',i.label,'Открыть выезд',i.key)).join('')+
  (v?row(btn('new','Новый выезд'),btn('trial','Пробный')):'')+
- box('<b>Загрузить с телефона</b><p>Выберите «Проект-Т23.zip». Для знакомства используйте пробный выезд.</p>'+file('new','Новый выезд')+file('trial','Пробный обход'))+
+ box('<b>Загрузить с телефона</b><p>Откройте «Проект-Т23.zip» и выберите комнату. Для тренировки есть отдельный пробный обход.</p>'+file('new','Новый выезд')+file('trial','Пробный обход'))+
  file('restore','Восстановить копию ZIP')+'<p>Данные хранятся на этом устройстве. После очистки сайта понадобится копия.</p><small id=offline>'+offlineText()+'</small>')
  return
  }
  rebuild()
  let id=v.last,t=by[id],r=rec(id),meta=v.meta
- if(to==='home')return home()
+ if(to==='home')return quickHome();if(to==='full')return home();if(to==='quick')return quickCard()
  if(to==='setup'){
  view(v.trial?'Пробный обход':'Подготовка выезда',
  '<span class=tag>611 заданий · 551 уточнение · 128 сверок</span>'+
@@ -340,6 +341,9 @@ async function zoom(k){
 }
 async function action(a,k){
  let id=v?.last,t=by[id],r=v&&rec(id)
+ if(a.startsWith('q')){modal.close();return qAction(a,k)}
+ if(a==='full')return show('full')
+ if(a==='room'&&page==='home')return qAction('qRoom',k)
  switch(a){
  case 'close':return modal.close()
  case 'home':case 'setup':case 'backup':case 'gallery':case 'issues':case 'visits':return show(a)
@@ -363,7 +367,7 @@ async function action(a,k){
  pop('<p>Привязывайте снимок только при совпадении поверхностей и точек.</p><div class=grid>'+paths.map(s=>btn('link','<img class=thumb data-img="'+esc(s)+'">','',s)).join('')+'</div>')
  modal.querySelectorAll('[data-img]').forEach(loadImg);return
  }
- case 'link':await change(id,{status:'',reviewer:'',photos:[...new Set([...r.photos||[],k])]});return show('card')
+ case 'link':await change(id,{status:'',reviewer:'',photos:[...new Set([...r.photos||[],k])]});return show(v.quick?'quick':'card')
  case 'origin':return openCard(tasks.find(x=>x.id.startsWith(id.split('-').slice(0,2).join('-')+'-')&&x.options&&!x.hidden)?.id||t.parent)
  case 'sign':{
  let el=$('[data-key='+k+']');el.value=el.value.startsWith('-')?el.value.slice(1):'-'+el.value;el.dispatchEvent(new Event('input',{bubbles:true}));el.focus();return
@@ -408,6 +412,7 @@ document.addEventListener('keydown',e=>{
  }
  if(e.target.dataset.room&&['Enter',' '].includes(e.key)){e.preventDefault();action('room',e.target.dataset.room)}})
 document.addEventListener('input',e=>{
+ if(e.target.id==='qText')return draft(e.target.value)
  let k=e.target.dataset.key,x=e.target.value
  if(!k)return
  if(k==='search'){
@@ -416,6 +421,7 @@ document.addEventListener('input',e=>{
  }
  if(page==='setup'){v.meta[k]=x;persist().catch(()=>{});return}
  let id=v.last
+ if(v.drafts)delete v.drafts[id]
  let edited=rec(id).status==='Готово'&&k!=='reviewer'
  if(edited&&$('[data-key=reviewer]'))$('[data-key=reviewer]').value=''
  change(id,{[k]:x,status:'',...(edited?{reviewer:''}:{}),...(k==='value'&&rec(id).status==='Готово'&&by[id].unit==='мм'?{repeat:''}:{})}).catch(()=>{})
@@ -444,4 +450,138 @@ async function boot(){
  quotaCheck()
 }
 boot().catch(error)
+
+
+// Обход 2.0. Однократный ввод не подтверждает полную ведомость Т23.
+const stages=['Основной','Детальный','Инженерный']
+function basic(t){
+ return /^\d-(?:[A-H]{2}|D[A-H]{2}|M-2)$/.test(t.id)||
+ /^\d-[^-]+-1-kind$/.test(t.id)||
+ (p.baseIds.has(t.id)&&t.base.includes(' / ')&&/-[13567]$/.test(t.id))
+}
+function quickList(){
+ return tasks.filter(t=>!t.hidden&&!t.group&&!t.photoOnly&&rec(t.id).status!=='Неприменимо'&&
+ (basic(t)?0:/^\d-S[3-6](?:-|$)/.test(t.id)?2:1)===(v.stage||0))
+}
+function taken(t){
+ let r=rec(t.id)
+ return !['Пропуск','Нет доступа'].includes(r.status)&&!Object.hasOwn(v.drafts||{},t.id)&&
+ (t.options?t.options.includes(r.value):t.unit==='мм'?valid(r.value):!!r.value?.trim())
+}
+function labelQuick(t){
+ let [n,k,f]=t.id.split('-')
+ if(!basic(t))return t.title
+ if(t.options)return 'Что здесь установлено?'
+ if(k==='M')return 'Высота в центре комнаты'
+ if(!f)return k.length===3?'Диагональ '+t.base:'Длина стены '+k
+ return ({1:'От угла до проёма',3:'Ширина проёма посередине',5:'От проёма до угла',6:'Высота проёма слева',7:'Высота проёма справа'})[f]||t.title
+}
+function quickProblems(){
+ return checks(p,v).flatMap(c=>{
+ if(c.ids.some(id=>!taken(by[id])))return []
+ if(c.diff!=null)return c.ok?[]:[c]
+ if(c.ids.length!==4||!c.state.includes('сечения'))return []
+ let values=c.ids.map(id=>num(rec(id).value))
+ let diff=Number(values.reduce((a,b)=>a-b).toFixed(6))
+ return diff?[{...c,diff,kind:'Если мерили на одной высоте, стена и сумма частей отличаются'}]:[]
+})
+}
+function quickLine(t){
+ return line('qGo',labelQuick(t),t.base+' · '+(taken(t)?rec(t.id).value+(t.unit==='мм'?' мм':''):rec(t.id).status||'Осталось снять'),t.id)
+}
+function quickHome(summary=false){
+ let list=quickList(),left=list.filter(t=>!taken(t)),skips=left.filter(t=>rec(t.id).status==='Пропуск'),problems=quickProblems()
+ let ratios={},done=0
+ let rows=rooms.map(n=>{
+ let all=list.filter(t=>t.room===n),k=all.filter(taken).length
+ ratios[n]=all.length?k/all.length:0;if(k===all.length&&k)done++
+ return line('qRoom',(ratios[n]===1?'✓ ':'')+name(n),k+' из '+all.length,n)
+ }).join('')
+ let target=left.find(t=>t.id===v.last)||left.find(t=>rec(t.id).status!=='Пропуск')||left[0]
+ let actions=target?btn('qGo',(list.length===left.length&&!v.last?'Начать':'Продолжить')+' · '+esc(name(target.room))+' →','wide primary',target.id):btn('backup','Сохранить ZIP','wide primary')
+ let menu=fold('Настройки и полный журнал',btn('qStage','Сменить этап','wide')+btn('setup','Реквизиты выезда','wide')+btn('full','Все задания и проверка','wide')+btn('gallery','Фотографии','wide')+btn('visits','Сменить выезд','wide'))
+ let head='<div class=step>'+(v.trial?'ПРОБА · ':'')+stages[v.stage||0]+' обход</div><h1>'+(summary?'Итоги обхода':done+' из 8 комнат')+'</h1><progress max="'+list.length+'" value="'+(list.length-left.length)+'"></progress><p>Записано '+(list.length-left.length)+' · Пропущено '+skips.length+'</p>'
+ let checksUI=problems.map(c=>fold(esc(c.kind)+' · '+(c.diff>0?'+':'')+c.diff+' мм',c.ids.map(i=>line('qGo',name(by[i].room)+' · '+labelQuick(by[i]),rec(i).value+' мм',i)).join(''))).join('')
+ if(summary)return view('',head+'<p>Один ввод — предварительный результат. Сверка цепей требует одинаковой высоты сечения. Для приёмки откройте полный журнал.</p>'+btn('backup','Сохранить результаты','wide primary')+checksUI+rooms.map(n=>{
+ let l=left.filter(t=>t.room===n)
+ return l.length?fold(esc(name(n))+' · осталось '+l.length,l.map(quickLine).join('')):''
+ }).join('')+menu,btn('home','На план')+btn('qStage','Другой этап'))
+ view('',head+actions+(problems.length?btn('qSummary','Перепроверить · '+problems.length,'wide warn'):'')+
+ box('<b>Выберите комнату</b>'+housePlan(p.layout,target?.room||room,ratios)+'<small>Оранжевая стрелка в задании покажет направление замера.</small>')+rows+menu,
+ btn('qStage','Этапы')+btn('qSummary','Итоги')+btn('backup','Сохранить','primary'))
+}
+function quickCard(){
+ let t=by[v.last],list=quickList().filter(x=>x.room===room),r=rec(v.last)
+ if(!t||!list.includes(t))return show('home')
+ let value=v.drafts?.[t.id]??r.value??''
+ let keyboard='<div class=pad>'+['1','2','3','4','5','6','7','8','9',',','0','⌫'].map(x=>btn('qKey',x,'',x)).join('')+'</div>'
+ let control=t.options?t.options.length<=7?'<div class=choices>'+t.options.map(o=>btn('qChoice',esc(o),o===value?'primary':'',o)).join('')+'</div>':
+ '<label>Количество<select id=qText><option value="">Выберите</option>'+t.options.map(o=>'<option '+(o===value?'selected':'')+'>'+esc(o)+'</option>').join('')+'</select></label>':
+ t.unit==='мм'?'<div class=reading>'+btn('qKey','±','','±')+'<input id=qText inputmode=none aria-label="Размер в мм" placeholder="—" value="'+esc(value)+'"><b>мм</b></div>'+keyboard:
+ '<textarea id=qText placeholder="Короткий ответ">'+esc(value)+'</textarea>'
+ view('', '<div class=quick><div class=row>'+btn('home','План')+btn('qList',esc(name(room))+' ▾')+'<b>'+(list.indexOf(t)+1)+' / '+list.length+'</b></div>'+
+ '<h2>'+esc(labelQuick(t))+'</h2>'+miniPlan(p.layout,t)+'<small>'+esc(t.base)+(v.trial?' · Проба':'')+'</small>'+control+
+ fold('Ещё · '+esc(t.id),btn('qUndo','Отменить ввод','wide')+btn('qDetail','Повтор, сечение и заметки','wide')+photos(t.id))+'</div>',
+ btn('qPrev','Назад')+btn('photo','Фото'+(r.photos?.length?' ✓':''))+btn('qSkip','Пропуск')+btn('qNext','Далее','primary'))
+}
+function draft(x){
+ let t=by[v.last]
+ if(t.unit==='мм'&&!/^-?\d{0,9}([.,]\d{0,4})?$/.test(x))return
+ v.drafts??={};v.drafts[t.id]=x
+ persist().catch(()=>{})
+}
+function qGo(id){
+ if(!by[id])return show('home')
+ v.last=id;room=by[id].room;v.quick=true;v.z=false
+ persist();show('quick')
+}
+async function qAction(a,k){
+ let id=v.last,t=by[id],r=rec(id),list=quickList(),local=list.filter(x=>x.room===room)
+ switch(a){
+ case 'qStage':return pop('<h2>Что измеряем?</h2>'+['Стены, проёмы, диагонали и высота','Откосы, отметки, ниши и прочие детали','Вода, отопление, воздух и электрика'].map((s,i)=>line('qMode',stages[i],s,i)).join(''))
+ case 'qMode':v.stage=+k;await persist();return show('home')
+ case 'qSummary':page='summary';document.body.classList.remove('compact');return quickHome(true)
+ case 'qList':return pop('<h2>'+esc(name(room))+'</h2>'+local.map(quickLine).join(''))
+ case 'qRoom':{
+ room=k;let items=list.filter(x=>x.room===k),first=items.find(x=>!taken(x)&&rec(x.id).status!=='Пропуск')||items.find(x=>!taken(x))
+ return first?qGo(first.id):pop(items.map(quickLine).join('')||'Здесь нет заданий этого этапа')
+ }
+ case 'qGo':return qGo(k)
+ case 'qPrev':return local.indexOf(t)>0?qGo(local[local.indexOf(t)-1].id):show('home')
+ case 'qUndo':if(v.drafts)delete v.drafts[id];await persist();return quickCard()
+ case 'qDetail':if(Object.hasOwn(v.drafts||{},id))return warn('Сначала нажмите «Далее» или отмените ввод');return openCard(id)
+ case 'qKey':{
+ let el=$('#qText'),x=el.value
+ if(!Object.hasOwn(v.drafts||{},id)&&/\d/.test(k))x=''
+ draft(k==='⌫'?x.slice(0,-1):k==='±'?x.startsWith('-')?x.slice(1):'-'+x:x+k)
+ el.value=v.drafts?.[id]??r.value??'';return
+ }
+ }
+ let value=a==='qChoice'?k:($('#qText')?.value.trim()??r.value??'')
+ let skip=a==='qSkip'
+ if(a==='qConfirm')value=k;if(a==='qDefer')skip=true
+ if(!skip&&(t.options?!t.options.includes(value):t.unit==='мм'?!valid(value):!value))return warn('Введите ответ или нажмите «Пропуск»')
+ if((skip||value!==r.value)&&r.value&&a!=='qConfirm'&&a!=='qDefer'){
+ return pop('<h2>Изменить запись?</h2><p>Было '+esc(r.value)+' · '+(skip?'пропустить':'новое значение '+esc(value))+'. Предыдущая запись останется в истории.</p>'+btn(skip?'qDefer':'qConfirm','Подтвердить','wide primary',value))
+ }
+ modal.close()
+ if(v.drafts)delete v.drafts[id]
+ if(skip)await change(id,{status:'Пропуск',reason:'Вернуться при обходе',reviewer:''})
+ else if(value!==r.value||r.status==='Пропуск')await change(id,{value,status:'Черновик',repeat:'',reviewer:'',reason:'',rule:''})
+ else await persist()
+ rebuild()
+ let updated=quickList(),pos=updated.findIndex(x=>x.id===id)
+ let next=updated.slice(pos+1).find(x=>!taken(x)&&rec(x.id).status!=='Пропуск')
+ let proceed=()=>next?.room===room?qGo(next.id):show('home')
+ let issue=quickProblems().find(c=>c.ids.includes(id))
+ if(issue){
+ proceed()
+ return pop('<h2>Проверьте размер</h2><p>'+esc(issue.kind)+' · разница '+issue.diff+' мм</p>'+btn('qGo','Перемерить','wide primary',id)+btn('close','Отложить','wide'))
+ }
+ return proceed()
+}
+
+
+
+
 
